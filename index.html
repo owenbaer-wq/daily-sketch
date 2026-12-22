@@ -179,7 +179,8 @@ const IC = {
   cam:'<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
   back:'<path d="M15 5l-7 7 7 7"/>',
   check:'<path d="M5 12.5l4.5 4.5L19 7.5"/>',
-  x:'<path d="M6 6l12 12M18 6L6 18"/>'
+  x:'<path d="M6 6l12 12M18 6L6 18"/>',
+  save:'<path d="M12 4v11M7.5 10.5L12 15l4.5-4.5"/><path d="M5 15v4h14v-4"/>'
 };
 const icon = (n, cls='i', sw) => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true"${sw?` style="stroke-width:${sw}"`:''}>${IC[n]}</svg>`;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -229,7 +230,7 @@ const purl = id => !id ? '' : id.startsWith('idb:') ? (local.urls[id] || '') : '
 const photos = () => Object.keys(store.days).filter(k => purl(store.days[k].photo)).sort().reverse().map(k => ({k, url:purl(store.days[k].photo)}));
 
 /* ---------- photos kept on this device (when opened outside Claude) ---------- */
-const local = { db:null, urls:{} };
+const local = { db:null, urls:{}, blobs:{} };
 function idb(){
   if (local.db) return Promise.resolve(local.db);
   return new Promise((res, rej) => {
@@ -241,17 +242,35 @@ function idb(){
 async function idbPut(id, blob){
   const d = await idb();
   await new Promise((res, rej) => { const t = d.transaction('photos', 'readwrite'); t.objectStore('photos').put(blob, id); t.oncomplete = res; t.onerror = () => rej(t.error); });
-  local.urls[id] = URL.createObjectURL(blob);
+  local.urls[id] = URL.createObjectURL(blob); local.blobs[id] = blob;
 }
 async function idbLoadAll(){
   try {
     const d = await idb();
     await new Promise(res => { const t = d.transaction('photos'), st = t.objectStore('photos'), c = st.openCursor();
-      c.onsuccess = () => { const cur = c.result; if (cur){ if (!local.urls[cur.key]) local.urls[cur.key] = URL.createObjectURL(cur.value); cur.continue(); } else res(); };
+      c.onsuccess = () => { const cur = c.result; if (cur){ if (!local.urls[cur.key]) local.urls[cur.key] = URL.createObjectURL(cur.value); local.blobs[cur.key] = cur.value; cur.continue(); } else res(); };
       c.onerror = () => res(); });
     render();
   } catch (e) {}
 }
+const canFile = k => !!local.blobs[rec(k).photo];
+const fileName = k => `${k} ${DAYS[dow(parse(k))].name} ${DAYS[dow(parse(k))].focus.replace(/[^A-Za-z ]+/g,'').replace(/\s+/g,' ').trim().toLowerCase()}.jpg`;
+const fileFor = k => { const b = local.blobs[rec(k).photo]; return b ? new File([b], fileName(k), { type: b.type || 'image/jpeg' }) : null; };
+function saveFiles(files){
+  if (!files.length) { flash('No sketches saved on this phone yet.'); return; }
+  let share = false;
+  try { share = !!(navigator.share && navigator.canShare && navigator.canShare({ files })); } catch (e) {}
+  if (share) {
+    navigator.share({ files }).catch(e => { if (e && e.name !== 'AbortError') download(files); });
+  } else download(files);
+}
+function download(files){
+  files.forEach((f, i) => setTimeout(() => {
+    const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name;
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  }, i * 400));
+}
+const fileBtn = k => canFile(k) ? `<div style="margin-top:8px"><button class="ghostbtn" data-act="savefile" data-k="${k}">${icon('save','i')}&nbsp; Save to Files</button></div>` : '';
 async function persist(){ try { if (navigator.storage && navigator.storage.persist) await navigator.storage.persist(); } catch (e) {} }
 
 /* ---------- saving ---------- */
@@ -332,6 +351,7 @@ function viewToday(){
   <div style="margin-top:10px">${btn}</div>
   ${done ? '' : `<button class="link" data-act="quick">Already drew today? Check it off</button>`}
   ${fx ? `<div class="note"><b>Your fix from ${esc(parse(fx.k).toLocaleDateString(undefined,{weekday:'long'}))}</b>${esc(fx.fix)}</div>` : ''}
+  ${canFile(k) ? fileBtn(k) : ''}
   <div class="note" style="border-style:solid"><b>Today's target</b>${esc(p.goal)}</div>
   <p class="muted" style="margin:14px 2px 0">${esc(tip)}</p>
   ${p.month>1?`<p class="muted" style="margin:8px 2px 0">Month ${p.month}: go harder. Longer poses, more complex objects, more from imagination.</p>`:''}
@@ -355,7 +375,7 @@ function viewSession(){
     <label class="lab" for="fix">One thing to fix next time</label>
     <textarea id="fix" placeholder="e.g. box edges don't converge">${esc(r.fix||'')}</textarea>
     ${purl(r.photo) ? `<img class="photo" src="${esc(purl(r.photo))}" alt="Today's sketch">` : ''}
-    <div style="margin-top:10px"><button class="ghostbtn" data-act="photo">${icon('cam','i')}&nbsp; ${r.photo?'Replace photo':'Snap today\'s sketch'}</button></div></div>`;
+    <div style="margin-top:10px"><button class="ghostbtn" data-act="photo">${icon('cam','i')}&nbsp; ${r.photo?'Replace photo':'Snap today\'s sketch'}</button></div>${fileBtn(k)}</div>`;
   const last = ui.step === 2;
   return `<div class="row between"><button class="sq" data-act="leave" aria-label="Back to today">${icon('back','i',2)}</button>
     <span class="pill">part ${ui.step+1} of 3</span></div>
@@ -410,6 +430,7 @@ function viewGallery(){
   return `<div class="row between"><span class="pill">${ps.length} sketches</span></div>
   <h1>Your<br>sketches.</h1>
   <p class="sub">Newest first. These also sit faintly behind every screen.</p>
+  ${ps.some(p => canFile(p.k)) ? `<div style="margin-top:16px"><button class="ghostbtn" data-act="saveall">${icon('save','i')}&nbsp; Save all ${ps.filter(p => canFile(p.k)).length} to Files</button></div><p class="muted" style="margin:8px 2px 0">In the menu that opens, tap Save to Files and pick a folder, like Sketches.</p>` : ''}
   ${ps.length ? `<div class="gal">${ps.map(p => `<button data-day="${p.k}"><img src="${esc(p.url)}" alt="Sketch from ${esc(p.k)}" loading="lazy"><span>${esc(parse(p.k).toLocaleDateString(undefined,{month:'short',day:'numeric'}))} · ${esc(DAYS[dow(parse(p.k))].focus)}</span></button>`).join('')}</div>`
     : `<div class="note">No photos yet. Snap your sketch at the end of a session (or with the camera button) and it shows up here.</div>`}
   ${ps.length >= 2 ? `<div class="box"><h3>Compare</h3><p>Your first and newest sketch, side by side.</p><div class="gal" style="margin-top:10px">${[ps[ps.length-1], ps[0]].map(p=>`<button data-day="${p.k}"><img src="${esc(p.url)}" alt="Sketch from ${esc(p.k)}"><span>${esc(parse(p.k).toLocaleDateString(undefined,{month:'short',day:'numeric'}))}</span></button>`).join('')}</div></div>` : ''}
@@ -439,6 +460,7 @@ function sheetDay(k){
     <h2 style="font-size:34px;margin-top:16px">${esc(p.focus)}</h2>
     <p class="muted" style="margin:6px 0 0">Week ${p.week+1}: ${esc(p.today)}</p>
     ${purl(r.photo) ? `<img class="photo" src="${esc(purl(r.photo))}" alt="Sketch from ${esc(fmtLong(d))}">` : '<div class="note">No photo for this day.</div>'}
+    ${fileBtn(k)}
     ${r.fix ? `<div class="note"><b>Fix noted</b>${esc(r.fix)}</div>` : ''}
   </div></div>`;
 }
@@ -545,6 +567,8 @@ app.addEventListener('click', e => {
   else if (a === 'finish') finishDay();
   else if (a === 'leave'){ pause(); ui.view = 'today'; render(); }
   else if (a === 'photo') photoIn.click();
+  else if (a === 'savefile'){ const f = fileFor(b.dataset.k); saveFiles(f ? [f] : []); }
+  else if (a === 'saveall') saveFiles(photos().map(p => fileFor(p.k)).filter(Boolean));
   else if (a === 'quick'){ saveDay(key(today()), { w:true, d:true, r:true, done:true }); flash(`Checked off. Day ${streak()}.`); }
   else if (a === 'close'){ ui.sheet = null; render(); }
   else if (a === 'prevm' || a === 'nextm'){ const m = ui.month || new Date(today().getFullYear(), today().getMonth(), 1); ui.month = new Date(m.getFullYear(), m.getMonth() + (a==='prevm'?-1:1), 1); render(); }
