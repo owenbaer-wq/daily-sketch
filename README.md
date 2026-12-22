@@ -7,4 +7,9 @@ A phone-friendly web app for a 15-minute daily sketching habit: 3 min warm-up, 1
 - Finish the day with a check; a streak calendar shows sketched and missed days.
 - Snap a photo of each sketch; your latest photos show faintly behind the screens.
 
-The whole app is `index.html`. It runs as a Claude artifact, where progress and photos are saved to your Claude account (the artifact `db` and `assets` capabilities). Opened anywhere else, it falls back to saving progress in the browser's local storage, and photos can't be saved.
+## Where it runs
+
+- **GitHub Pages** (https://owenbaer-wq.github.io/daily-sketch/): add it to your iPhone home screen and it opens full screen like an app. Your streak, notes and sketch photos are saved on the phone itself (browser storage), never in this repository.
+- **As a Claude artifact**: progress and photos save to your Claude account instead.
+
+The whole app is `index.html`, with `manifest.webmanifest` and the `icon-*.png` files for the home screen icon.

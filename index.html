@@ -4,6 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Daily sketch</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Sketch">
+<meta name="theme-color" content="#d4d4d1">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
 <meta name="claude:search" content="A daily sketching practice app: each day shows a 15-minute session (warm-up, main drill, review) from a rotating weekly plan with a four-week progression, a timer for each part, reference links, and a check to finish the day. It tracks a streak on a calendar and keeps a photo of each day's sketch, shown faintly behind the screens. Monochrome grey and black look with big tight type and outlined cards, like a habit tracker or drawing workout timer.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;800&display=swap" rel="stylesheet">
@@ -217,7 +225,34 @@ function lastFix(){
   const ks = Object.keys(store.days).filter(k => k < t && store.days[k].fix).sort();
   return ks.length ? { k: ks[ks.length-1], fix: store.days[ks[ks.length-1]].fix } : null;
 }
-const photos = () => Object.keys(store.days).filter(k => store.days[k].photo).sort().reverse().map(k => ({k, url:'/_blob/'+store.days[k].photo}));
+const purl = id => !id ? '' : id.startsWith('idb:') ? (local.urls[id] || '') : '/_blob/' + id;
+const photos = () => Object.keys(store.days).filter(k => purl(store.days[k].photo)).sort().reverse().map(k => ({k, url:purl(store.days[k].photo)}));
+
+/* ---------- photos kept on this device (when opened outside Claude) ---------- */
+const local = { db:null, urls:{} };
+function idb(){
+  if (local.db) return Promise.resolve(local.db);
+  return new Promise((res, rej) => {
+    try { const r = indexedDB.open('dailySketch', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('photos');
+      r.onsuccess = () => { local.db = r.result; res(r.result); }; r.onerror = () => rej(r.error); } catch (e) { rej(e); }
+  });
+}
+async function idbPut(id, blob){
+  const d = await idb();
+  await new Promise((res, rej) => { const t = d.transaction('photos', 'readwrite'); t.objectStore('photos').put(blob, id); t.oncomplete = res; t.onerror = () => rej(t.error); });
+  local.urls[id] = URL.createObjectURL(blob);
+}
+async function idbLoadAll(){
+  try {
+    const d = await idb();
+    await new Promise(res => { const t = d.transaction('photos'), st = t.objectStore('photos'), c = st.openCursor();
+      c.onsuccess = () => { const cur = c.result; if (cur){ if (!local.urls[cur.key]) local.urls[cur.key] = URL.createObjectURL(cur.value); cur.continue(); } else res(); };
+      c.onerror = () => res(); });
+    render();
+  } catch (e) {}
+}
+async function persist(){ try { if (navigator.storage && navigator.storage.persist) await navigator.storage.persist(); } catch (e) {} }
 
 /* ---------- saving ---------- */
 const pending = {};
@@ -319,7 +354,7 @@ function viewSession(){
   if (st.k === 'r') body = `<div class="box"><h3>Review</h3><p>${REVIEW}</p>
     <label class="lab" for="fix">One thing to fix next time</label>
     <textarea id="fix" placeholder="e.g. box edges don't converge">${esc(r.fix||'')}</textarea>
-    ${r.photo ? `<img class="photo" src="/_blob/${esc(r.photo)}" alt="Today's sketch">` : ''}
+    ${purl(r.photo) ? `<img class="photo" src="${esc(purl(r.photo))}" alt="Today's sketch">` : ''}
     <div style="margin-top:10px"><button class="ghostbtn" data-act="photo">${icon('cam','i')}&nbsp; ${r.photo?'Replace photo':'Snap today\'s sketch'}</button></div></div>`;
   const last = ui.step === 2;
   return `<div class="row between"><button class="sq" data-act="leave" aria-label="Back to today">${icon('back','i',2)}</button>
@@ -347,7 +382,7 @@ function viewCalendar(){
   for (let i = 0; i < dow(first); i++) cells += '<span></span>';
   for (let d = 1; d <= n; d++){
     const k = key(new Date(m.getFullYear(), m.getMonth(), d)), r = rec(k);
-    if (r.done) cells += `<button class="d-done${k===tk?' d-today':''}" data-day="${k}" aria-label="${d}, sketched">${r.photo?`<img src="/_blob/${esc(r.photo)}" alt="">`:''}<em>${d}</em></button>`;
+    if (r.done) cells += `<button class="d-done${k===tk?' d-today':''}" data-day="${k}" aria-label="${d}, sketched">${purl(r.photo)?`<img src="${esc(purl(r.photo))}" alt="">`:''}<em>${d}</em></button>`;
     else if (k === tk) cells += `<span class="d-today" aria-label="${d}, today">${d}</span>`;
     else if (k < tk && started && k >= started) cells += `<span class="d-miss" aria-label="${d}, missed">${d}</span>`;
     else cells += `<span class="d-fut">${d}</span>`;
@@ -403,7 +438,7 @@ function sheetDay(k){
     <div class="row between"><span class="pill">${esc(fmtLong(d))}</span><button class="sq" data-act="close" aria-label="Close">${icon('x','i',2)}</button></div>
     <h2 style="font-size:34px;margin-top:16px">${esc(p.focus)}</h2>
     <p class="muted" style="margin:6px 0 0">Week ${p.week+1}: ${esc(p.today)}</p>
-    ${r.photo ? `<img class="photo" src="/_blob/${esc(r.photo)}" alt="Sketch from ${esc(fmtLong(d))}">` : '<div class="note">No photo for this day.</div>'}
+    ${purl(r.photo) ? `<img class="photo" src="${esc(purl(r.photo))}" alt="Sketch from ${esc(fmtLong(d))}">` : '<div class="note">No photo for this day.</div>'}
     ${r.fix ? `<div class="note"><b>Fix noted</b>${esc(r.fix)}</div>` : ''}
   </div></div>`;
 }
@@ -476,11 +511,12 @@ const photoIn = document.getElementById('photoIn');
 photoIn.addEventListener('change', async () => {
   const f = photoIn.files && photoIn.files[0]; photoIn.value = '';
   if (!f) return;
-  if (!assets) { flash('Photos can\'t be saved here yet. Open the app while signed in to Claude.'); return; }
   flash('Saving photo…');
   try {
     const blob = await shrink(f);
-    const a = await assets.upload(blob);
+    let a;
+    if (assets) a = await assets.upload(blob);
+    else { a = { id: 'idb:' + key(today()) + '-' + Date.now() }; await idbPut(a.id, blob); persist(); }
     const fixEl = document.getElementById('fix');
     const patch = { photo: a.id }; if (fixEl) patch.fix = fixEl.value.trim().slice(0, 500);
     if (fixEl) fixEl.blur();
@@ -535,7 +571,8 @@ if (hot && hot.ready) hot.ready(boot); else boot(hot && hot.data);
 (async () => {
   try {
     const cl = window.claude;
-    if (!cl || !cl.use) { syncNote = 'Saved on this phone only.'; render(); return; }
+    if (!cl || !cl.use) { syncNote = ''; idbLoadAll(); return; }
+    idbLoadAll();
     const [d, u, a] = await Promise.all([cl.use('db'), cl.use('user'), cl.use('assets')]);
     assets = a;
     const id = u && await u.id();
