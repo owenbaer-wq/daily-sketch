@@ -1,0 +1,10 @@
+# Daily sketch
+
+A phone-friendly web app for a 15-minute daily sketching habit: 3 min warm-up, 10 min drill, 2 min review.
+
+- Each day shows that weekday's drill from the practice plan (Mon gesture, Tue construction, Wed perspective, Thu figure structure, Fri objects from life, Sat value thumbnails, Sun free draw), getting harder each week over a 4-week cycle.
+- A timer for each part, reference links, and a daily target and tip.
+- Finish the day with a check; a streak calendar shows sketched and missed days.
+- Snap a photo of each sketch; your latest photos show faintly behind the screens.
+
+The whole app is `index.html`. It runs as a Claude artifact, where progress and photos are saved to your Claude account (the artifact `db` and `assets` capabilities). Opened anywhere else, it falls back to saving progress in the browser's local storage, and photos can't be saved.
