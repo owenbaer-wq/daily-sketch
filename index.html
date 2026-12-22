@@ -270,6 +270,21 @@ function download(files){
     document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
   }, i * 400));
 }
+async function deletePhoto(k){
+  const id = rec(k).photo; ui.confirmDel = null;
+  if (!id) { render(); return; }
+  try {
+    if (id.startsWith('idb:')) {
+      const d = await idb();
+      await new Promise((res, rej) => { const t = d.transaction('photos', 'readwrite'); t.objectStore('photos').delete(id); t.oncomplete = res; t.onerror = () => rej(t.error); });
+      if (local.urls[id]) URL.revokeObjectURL(local.urls[id]);
+      delete local.urls[id]; delete local.blobs[id];
+    } else if (assets) { await assets.delete(id).catch(() => {}); }
+  } catch (e) { flash('Couldn\'t delete the photo. Try again.'); return; }
+  ghostSig = null;
+  await saveDay(k, { photo: '' });
+  flash('Photo deleted.');
+}
 const fileBtn = k => canFile(k) ? `<div style="margin-top:8px"><button class="ghostbtn" data-act="savefile" data-k="${k}">${icon('save','i')}&nbsp; Save to Files</button></div>` : '';
 async function persist(){ try { if (navigator.storage && navigator.storage.persist) await navigator.storage.persist(); } catch (e) {} }
 
@@ -375,7 +390,7 @@ function viewSession(){
     <label class="lab" for="fix">One thing to fix next time</label>
     <textarea id="fix" placeholder="e.g. box edges don't converge">${esc(r.fix||'')}</textarea>
     ${purl(r.photo) ? `<img class="photo" src="${esc(purl(r.photo))}" alt="Today's sketch">` : ''}
-    <div style="margin-top:10px"><button class="ghostbtn" data-act="photo">${icon('cam','i')}&nbsp; ${r.photo?'Replace photo':'Snap today\'s sketch'}</button></div>${fileBtn(k)}</div>`;
+    <div style="margin-top:10px"><button class="ghostbtn" data-act="photo">${icon('cam','i')}&nbsp; ${r.photo?'Replace photo':'Snap today\'s sketch'}</button></div>${fileBtn(k)}${r.photo?`<button class="link" data-act="askdel" data-k="${k}">Delete this photo</button>`:''}</div>`;
   const last = ui.step === 2;
   return `<div class="row between"><button class="sq" data-act="leave" aria-label="Back to today">${icon('back','i',2)}</button>
     <span class="pill">part ${ui.step+1} of 3</span></div>
@@ -461,6 +476,10 @@ function sheetDay(k){
     <p class="muted" style="margin:6px 0 0">Week ${p.week+1}: ${esc(p.today)}</p>
     ${purl(r.photo) ? `<img class="photo" src="${esc(purl(r.photo))}" alt="Sketch from ${esc(fmtLong(d))}">` : '<div class="note">No photo for this day.</div>'}
     ${fileBtn(k)}
+    ${purl(r.photo) ? (ui.confirmDel === k
+      ? `<div class="note" role="alert" style="border-style:solid"><b>Delete this photo?</b>It can't be undone. Save it to Files first if you want a copy. Your check-off and note stay.
+          <div class="row" style="margin-top:10px"><button class="big" style="flex:1;height:52px;font-size:17px" data-act="delphoto" data-k="${k}">Delete photo</button><button class="ghostbtn" style="flex:1" data-act="keepphoto">Keep it</button></div></div>`
+      : `<button class="link" data-act="askdel" data-k="${k}">Delete this photo</button>`) : ''}
     ${r.fix ? `<div class="note"><b>Fix noted</b>${esc(r.fix)}</div>` : ''}
   </div></div>`;
 }
@@ -568,9 +587,12 @@ app.addEventListener('click', e => {
   else if (a === 'leave'){ pause(); ui.view = 'today'; render(); }
   else if (a === 'photo') photoIn.click();
   else if (a === 'savefile'){ const f = fileFor(b.dataset.k); saveFiles(f ? [f] : []); }
+  else if (a === 'askdel'){ ui.sheet = b.dataset.k; ui.confirmDel = b.dataset.k; render(); }
+  else if (a === 'keepphoto'){ ui.confirmDel = null; render(); }
+  else if (a === 'delphoto') deletePhoto(b.dataset.k);
   else if (a === 'saveall') saveFiles(photos().map(p => fileFor(p.k)).filter(Boolean));
   else if (a === 'quick'){ saveDay(key(today()), { w:true, d:true, r:true, done:true }); flash(`Checked off. Day ${streak()}.`); }
-  else if (a === 'close'){ ui.sheet = null; render(); }
+  else if (a === 'close'){ ui.sheet = null; ui.confirmDel = null; render(); }
   else if (a === 'prevm' || a === 'nextm'){ const m = ui.month || new Date(today().getFullYear(), today().getMonth(), 1); ui.month = new Date(m.getFullYear(), m.getMonth() + (a==='prevm'?-1:1), 1); render(); }
 });
 let fixT;
