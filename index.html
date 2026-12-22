@@ -114,6 +114,16 @@ textarea{width:100%;min-height:76px;border-radius:14px;border:1.5px solid var(--
 .sheet>div{width:100%;max-width:480px;max-height:88vh;overflow:auto;background:var(--bg);border-radius:26px 26px 0 0;padding:18px 18px calc(env(safe-area-inset-bottom) + 24px)}
 .toast{position:fixed;left:50%;top:calc(env(safe-area-inset-top) + 14px);transform:translateX(-50%);z-index:30;background:var(--ink);color:var(--inv);padding:10px 16px;border-radius:999px;font-size:14px;font-weight:500;max-width:92vw}
 .muted{color:var(--mute);font-size:14px}
+.refv{margin-top:16px;border:1.5px solid var(--ink);border-radius:20px;overflow:hidden;background:var(--paper)}
+.refv img{display:block;width:100%;max-height:62vh;object-fit:contain;background:#efefed}
+.refv .cap{display:flex;align-items:center;gap:10px;padding:10px 12px;background:var(--card);color:var(--ink);font-size:12px;line-height:1.3}
+.refv .cap span{flex:1;color:var(--mute)}
+.refv .cap a{color:var(--mute)}
+.refv .pose{font-weight:700;color:var(--ink);font-size:13px}
+.thumb{width:100%;height:96px;object-fit:cover;border-radius:12px;border:1.5px solid var(--ink);display:block}
+form.sync input{width:100%;height:52px;border-radius:14px;border:1.5px solid var(--ink);background:var(--card);padding:0 14px;font-size:16px}
+.err{margin-top:10px;color:light-dark(#9b1c1c,#ff9b9b);font-size:15px}
+@media(min-width:900px){main.wide{max-width:1180px}.sess{display:grid;grid-template-columns:minmax(0,440px) minmax(0,1fr);gap:32px;align-items:start}.sess .refv{margin-top:0;position:sticky;top:20px}.sess .refv img{max-height:80vh}}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 @media(prefers-reduced-motion:no-preference){.card,.big,.circle{transition:transform .12s}.card:active,.big:active,.circle:active{transform:scale(.98)}}
 </style>
@@ -121,6 +131,7 @@ textarea{width:100%;min-height:76px;border-radius:14px;border:1.5px solid var(--
 <body>
 <div id="ghost" aria-hidden="true"></div>
 <main id="app"><p class="sub">Loading today's sketch…</p></main>
+<script src="supabase.js"></script>
 <input id="photoIn" class="sr" type="file" accept="image/*" aria-label="Add a photo of today's sketch">
 <script>
 {
@@ -203,6 +214,11 @@ try { const raw = localStorage.getItem(LS); if (raw) store = Object.assign(store
 const saveLocal = () => { try { localStorage.setItem(LS, JSON.stringify(store)); } catch (e) {} };
 let ui = { view:'today', step:0, left:STEPS[0].sec, running:false, endAt:0, sheet:null, toast:'' };
 let db = null, col = null, assets = null, synced = false, syncNote = '';
+/* Supabase sync (GitHub-hosted version). The publishable key is meant to be public; row level security keeps each person's data to themselves. */
+const SB_URL = 'https://updxcislyyfvexofzjhq.supabase.co', SB_KEY = 'sb_publishable_UX6AmrzoG7JUzbTn0K5Lyw_GCXAsiO_';
+let sb = null, sbUser = null, sbChan = null, lastLiveAt = 0;
+const DEVICE = (() => { try { let d = localStorage.getItem('dailySketch.device'); if (!d) { d = Math.random().toString(36).slice(2, 10); localStorage.setItem('dailySketch.device', d); } return d; } catch (e) { return Math.random().toString(36).slice(2, 10); } })();
+let REFS = null;
 
 const startDate = () => store.meta.start ? parse(store.meta.start) : monday(today());
 function progFor(d){
@@ -226,7 +242,7 @@ function lastFix(){
   const ks = Object.keys(store.days).filter(k => k < t && store.days[k].fix).sort();
   return ks.length ? { k: ks[ks.length-1], fix: store.days[ks[ks.length-1]].fix } : null;
 }
-const purl = id => !id ? '' : id.startsWith('idb:') ? (local.urls[id] || '') : '/_blob/' + id;
+const purl = id => !id ? '' : (id.startsWith('idb:') || id.startsWith('sb:')) ? (local.urls[id] || '') : '/_blob/' + id;
 const photos = () => Object.keys(store.days).filter(k => purl(store.days[k].photo)).sort().reverse().map(k => ({k, url:purl(store.days[k].photo)}));
 
 /* ---------- photos kept on this device (when opened outside Claude) ---------- */
@@ -274,7 +290,8 @@ async function deletePhoto(k){
   const id = rec(k).photo; ui.confirmDel = null;
   if (!id) { render(); return; }
   try {
-    if (id.startsWith('idb:')) {
+    if (id.startsWith('sb:')) { const { error } = await sb.storage.from('sketches').remove([id.slice(3)]); if (error) throw error; }
+    if (id.startsWith('idb:') || id.startsWith('sb:')) {
       const d = await idb();
       await new Promise((res, rej) => { const t = d.transaction('photos', 'readwrite'); t.objectStore('photos').delete(id); t.oncomplete = res; t.onerror = () => rej(t.error); });
       if (local.urls[id]) URL.revokeObjectURL(local.urls[id]);
@@ -294,6 +311,7 @@ async function saveDay(k, patch){
   if (!store.meta.start || !store.meta.first) { store.meta.start = store.meta.start || key(monday(today())); store.meta.first = store.meta.first || k; saveMeta(); }
   store.days[k] = Object.assign({}, rec(k), patch, { date:k, at:Date.now() });
   saveLocal(); render();
+  if (sbUser) sbPushDay(k);
   if (!col) return;
   if (pending[k]) { pending[k].again = true; return; }
   pending[k] = { again:false };
@@ -303,7 +321,9 @@ async function saveDay(k, patch){
   delete pending[k];
 }
 async function saveMeta(){
+  store.meta.at = Date.now();
   saveLocal();
+  if (sbUser) sbPushMeta();
   if (!col || !synced) return;
   try { await col.doc('meta').set(Object.assign({}, store.meta)); } catch (e) {}
 }
@@ -360,7 +380,7 @@ function viewToday(){
     ${card(0,'Warm-up',['3 min','01'],'Ghosted lines and ellipses')}
     ${card(1,'Drill',['10 min','02'],esc(p.today))}
     ${card(2,'Review',['2 min','03'],'Circle best and worst, note one fix, snap a photo')}
-    <div class="card" style="min-height:0"><h2>Refs</h2><div class="refs" style="margin-top:0">${p.refs.length?p.refs.map(([n,u])=>`<a href="${u}" target="_blank" rel="noopener">${n} ↗</a>`).join(''):'<p>Use what\'s on your desk</p>'}</div></div>
+    <div class="card" style="min-height:0"><h2>Refs</h2>${todayThumb(t)}<div class="refs" style="margin-top:0">${p.refs.length?p.refs.map(([n,u])=>`<a href="${u}" target="_blank" rel="noopener">${n} ↗</a>`).join(''):'<p>Use what\'s on your desk</p>'}</div></div>
     <svg class="star" viewBox="0 0 140 140" aria-hidden="true"><path d="${STAR}"/></svg>
   </div>
   <div style="margin-top:10px">${btn}</div>
@@ -371,6 +391,7 @@ function viewToday(){
   <p class="muted" style="margin:14px 2px 0">${esc(tip)}</p>
   ${p.month>1?`<p class="muted" style="margin:8px 2px 0">Month ${p.month}: go harder. Longer poses, more complex objects, more from imagination.</p>`:''}
   ${syncNote?`<p class="muted" style="margin:8px 2px 0">${esc(syncNote)}</p>`:''}
+  ${sb ? `<button class="link" data-go="sync">${sbUser ? 'Synced across your devices' : 'Sync with your computer or iPad'}</button>` : ''}
   ${dock()}`;
 }
 
@@ -392,7 +413,7 @@ function viewSession(){
     ${purl(r.photo) ? `<img class="photo" src="${esc(purl(r.photo))}" alt="Today's sketch">` : ''}
     <div style="margin-top:10px"><button class="ghostbtn" data-act="photo">${icon('cam','i')}&nbsp; ${r.photo?'Replace photo':'Snap today\'s sketch'}</button></div>${fileBtn(k)}${r.photo?`<button class="link" data-act="askdel" data-k="${k}">Delete this photo</button>`:''}</div>`;
   const last = ui.step === 2;
-  return `<div class="row between"><button class="sq" data-act="leave" aria-label="Back to today">${icon('back','i',2)}</button>
+  return `<div class="sess"><div><div class="row between"><button class="sq" data-act="leave" aria-label="Back to today">${icon('back','i',2)}</button>
     <span class="pill">part ${ui.step+1} of 3</span></div>
   <h1 style="font-size:clamp(64px,24vw,96px)">${st.name}</h1>
   <div class="timer" id="clock" role="timer" aria-live="off">${pad(mm)}:${pad(ss)}</div>
@@ -405,7 +426,8 @@ function viewSession(){
       : '<svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true" style="stroke:none"><path d="M7 4.5v15l12.5-7.5z"/></svg>'}</button>
     ${last ? `<button class="big" style="flex:1" data-act="finish">${icon('check','i',2.6)} finish today</button>`
            : `<button class="ghostbtn" style="flex:1;height:64px" data-act="next">${STEPS[ui.step].name.toLowerCase()} done · next</button>`}
-  </div>`;
+  </div>${sbUser ? `<p class="muted" style="margin:12px 2px 0">Synced: your other devices follow this timer.</p>` : ''}</div>
+  ${st.k === 'd' ? refViewer(t) : '<div></div>'}</div>`;
 }
 
 function viewCalendar(){
@@ -464,6 +486,7 @@ function viewPlan(){
     return `<div class="${on?'on':''}"><b>${d.name}${ok?' ✓':''}</b><span><b>${esc(d.focus)}</b><small>${esc(d.weeks[g.week])}</small></span></div>`; }).join('')}</div>
   <div class="box"><h3>Every day</h3><ul><li><b>Warm-up:</b> ${WARM}</li><li><b>Review:</b> ${REVIEW}</li></ul></div>
   <div class="box"><h3>Got more time?</h3><ul><li>+15 min: one 5–10 min figure pose, 5 more boxes, or one short Proko or Drawabox lesson.</li><li>+30 min: a master copy, a shaded still life, or sketch a real place.</li><li>+60 min (weekends): a Drawabox lesson section, or a finished scene from your best thumbnail.</li></ul></div>
+  ${sb ? `<div style="margin-top:16px"><button class="ghostbtn" data-go="sync">${sbUser ? 'Sync: on' : 'Sync with your computer or iPad'}</button></div>` : ''}
   <div class="box"><h3>End of week 4</h3><ul><li>Compare a week 1 and week 4 sketch for each subject (the Sketches tab helps).</li><li>Give your weakest subject a third day next month.</li><li>Missed a day? Just pick up with the next day's drill.</li></ul></div>
   ${dock()}`;
 }
@@ -484,12 +507,210 @@ function sheetDay(k){
   </div></div>`;
 }
 
+/* ---------- reference pictures ---------- */
+const REF_SET = ['gesture','objects','perspective','gesture','','value','free']; // by weekday, Mon=0
+const isPoseDay = () => { const d = dow(today()); return d === 0 || d === 3; };
+function refList(d){ const set = REF_SET[dow(d)]; return (REFS && set && REFS[set]) || []; }
+function refIdx(){
+  const t = today(), list = refList(t); if (!list.length) return -1;
+  let n = diffDays(new Date(2026, 0, 1), t) * 5;
+  if (isPoseDay() && ui.view === 'session' && STEPS[ui.step].k === 'd'){
+    const el = STEPS[1].sec - ui.left; n += el < 240 ? Math.floor(el/30) : 8 + Math.floor((el-240)/60);
+  }
+  return ((n + (ui.refOff|0)) % list.length + list.length) % list.length;
+}
+function refViewer(t){
+  const list = refList(t);
+  if (!list.length) return dow(t) === 4 ? `<div class="box"><h3>Draw from life</h3><p>Today's references are the real objects around you. Put 1–3 things on the table in good light.</p></div>` : '<div></div>';
+  const i = refIdx(), r = list[i], pose = isPoseDay();
+  let label = '';
+  if (pose){ const el = STEPS[1].sec - ui.left; label = el < 240 ? `Pose ${Math.floor(el/30)+1} of 12 · 30 s` : `Pose ${Math.min(12, 9 + Math.floor((el-240)/60))} of 12 · 1 min`; }
+  return `<figure class="refv" style="margin-inline:0;margin-bottom:0"><img src="${esc(r.thumb)}" alt="${esc(r.alt || 'Reference picture')}">
+    <figcaption class="cap">${pose ? `<b class="pose">${label}</b>` : ''}<span>${esc(r.artist || 'Unknown')} · ${esc(r.license)} · <a href="${esc(r.page)}" target="_blank" rel="noopener">source</a></span>
+    <button class="pill sm" data-act="refnext">next ›</button></figcaption></figure>`;
+}
+function todayThumb(t){ const list = refList(t); if (!list.length) return ''; const r = list[refIdx()]; return `<img class="thumb" src="${esc(r.thumb)}" alt="">`; }
+function tickSound(){
+  try { if (!actx) return; const o = actx.createOscillator(), g = actx.createGain(); o.frequency.value = 660; o.connect(g); g.connect(actx.destination);
+    const t0 = actx.currentTime; g.gain.setValueAtTime(.0001, t0); g.gain.exponentialRampToValueAtTime(.18, t0+.02); g.gain.exponentialRampToValueAtTime(.0001, t0+.12); o.start(t0); o.stop(t0+.14); } catch (e) {}
+}
+/* Free-to-reuse photos from Wikimedia Commons: a few pose photos ship with the app, the rest are fetched on your device and kept for a week. */
+const REF_SRC = {
+  gesture: [{ cat:'Quality images of sports' }],
+  objects: [{ q:'incategory:Quality_images still life' }, { q:'incategory:Quality_images kitchen utensil' }],
+  perspective: [{ q:'incategory:Quality_images street' }, { q:'incategory:Quality_images corridor' }, { q:'incategory:Quality_images interior hall' }],
+  value: [{ q:'incategory:Quality_images night street' }, { q:'incategory:Quality_images backlit' }, { q:'incategory:Quality_images fog landscape' }],
+  free: [{ q:'incategory:Quality_images animal' }, { q:'incategory:Quality_images bird' }]
+};
+const LIC_OK = /^(CC0( 1\.0)?|Public domain|CC BY(-SA)? [0-9.]+( [a-z]+)?)$/i, BLOCK = /nud|naked|topless|erotic|lingerie|bikini|underwear|sex|blood|dead|corpse|hunt/i;
+const strip = h => { const d = new DOMParser().parseFromString(String(h || ''), 'text/html'); return (d.body.textContent || '').replace(/\s+/g, ' ').trim(); };
+async function commons(src){
+  const base = 'https://commons.wikimedia.org/w/api.php?origin=*&format=json&action=query&prop=imageinfo&iiprop=url|extmetadata|mime&iiurlwidth=1280&';
+  const qs = src.cat ? `generator=categorymembers&gcmtype=file&gcmlimit=50&gcmtitle=${encodeURIComponent('Category:' + src.cat)}`
+                     : `generator=search&gsrnamespace=6&gsrlimit=40&gsrsearch=${encodeURIComponent(src.q)}`;
+  const j = await (await fetch(base + qs)).json();
+  return Object.values((j.query && j.query.pages) || {}).map(pg => {
+    const ii = pg.imageinfo && pg.imageinfo[0]; if (!ii || ii.mime !== 'image/jpeg' || !ii.thumburl) return null;
+    const m = ii.extmetadata || {}, lic = strip(m.LicenseShortName && m.LicenseShortName.value), desc = strip(m.ImageDescription && m.ImageDescription.value);
+    if (!LIC_OK.test(lic) || BLOCK.test(pg.title + ' ' + desc)) return null;
+    if (!/^https:\/\/(upload|thumb)\.wikimedia\.org\//.test(ii.thumburl)) return null;
+    return { thumb: ii.thumburl, page: ii.descriptionurl, artist: strip(m.Artist && m.Artist.value).replace(/\s*\(talk\).*$/, '').slice(0, 60), license: lic, alt: desc.slice(0, 90) };
+  }).filter(Boolean);
+}
+const refLoading = {};
+async function loadRefs(set){
+  if (!set || refLoading[set]) return; refLoading[set] = true;
+  const ck = 'dailySketch.refs.' + set;
+  try { const c = JSON.parse(localStorage.getItem(ck) || 'null'); if (c && Date.now() - c.t < 7*864e5 && c.items.length) { addRefs(set, c.items); return; } } catch (e) {}
+  const items = [];
+  for (const src of REF_SRC[set] || []) { try { items.push(...await commons(src)); } catch (e) {} }
+  if (items.length) { try { localStorage.setItem(ck, JSON.stringify({ t: Date.now(), items })); } catch (e) {} addRefs(set, items); }
+}
+function addRefs(set, items){
+  REFS = REFS || {}; const have = new Set((REFS[set] || []).map(x => x.page));
+  REFS[set] = (REFS[set] || []).concat(items.filter(x => !have.has(x.page)));
+  render();
+}
+if (!(window.claude && window.claude.use)) {
+  fetch('refs.json').then(r => r.ok ? r.json() : null).then(j => { if (j) { REFS = Object.assign(REFS || {}, j); render(); } }).catch(() => {}).finally(() => loadRefs(REF_SET[dow(today())]));
+}
+
+/* ---------- sync across devices (Supabase) ---------- */
+const fromRow = r => ({ date:r.date, w:!!r.w, d:!!r.d, r:!!r.r, done:!!r.done, fix:r.fix || '', photo:r.photo || '', at:+r.at || 0 });
+const sbPending = {};
+async function sbPushDay(k){
+  if (sbPending[k]) { sbPending[k].again = true; return; }
+  sbPending[k] = { again:false };
+  try {
+    do {
+      sbPending[k].again = false;
+      const v = store.days[k]; if (!v) break;
+      if ((v.photo || '').startsWith('idb:')) break; // uploaded first by sbStart
+      const { error } = await sb.from('sketch_days').upsert({ user_id: sbUser.id, date:k, w:!!v.w, d:!!v.d, r:!!v.r, done:!!v.done, fix:(v.fix||'').slice(0,500), photo:v.photo || '', at:v.at || Date.now() });
+      if (error) throw error;
+    } while (sbPending[k].again);
+  } catch (e) { syncNote = 'Couldn\'t sync just now. It\'s saved on this device.'; }
+  delete sbPending[k];
+}
+async function sbPushMeta(){
+  try { await sb.from('sketch_meta').upsert({ user_id: sbUser.id, start: store.meta.start || null, first: store.meta.first || null, at: store.meta.at || Date.now() }); } catch (e) {}
+}
+async function sbUpload(k, blob){
+  const path = `${sbUser.id}/${k}-${Date.now()}.jpg`;
+  const { error } = await sb.storage.from('sketches').upload(path, blob, { contentType: blob.type || 'image/jpeg', upsert: false });
+  if (error) throw error;
+  return path;
+}
+async function sbFetchPhotos(){
+  const ids = Object.values(store.days).map(v => v.photo).filter(id => id && id.startsWith('sb:') && !local.blobs[id]);
+  if (!ids.length) return;
+  const { data } = await sb.storage.from('sketches').createSignedUrls(ids.map(id => id.slice(3)), 3600);
+  for (const row of data || []){
+    if (!row.signedUrl) continue;
+    try { const b = await (await fetch(row.signedUrl)).blob(); await idbPut('sb:' + row.path, b).catch(() => { local.blobs['sb:'+row.path] = b; local.urls['sb:'+row.path] = URL.createObjectURL(b); }); } catch (e) {}
+  }
+  ghostSig = null; render();
+}
+async function sbStart(user){
+  sbUser = user; syncNote = 'Syncing…'; render();
+  try {
+    await idbLoadAll();
+    const [{ data: rows, error }, { data: meta }, { data: live }] = await Promise.all([
+      sb.from('sketch_days').select('*'), sb.from('sketch_meta').select('*').maybeSingle(), sb.from('sketch_live').select('*').maybeSingle()]);
+    if (error) throw error;
+    // plan settings: newest wins, keep the earliest first day
+    const lm = store.meta;
+    if (meta && (+meta.at || 0) >= (lm.at || 0)) store.meta = { start: meta.start || lm.start, first: [meta.first, lm.first].filter(Boolean).sort()[0], at: +meta.at || 0 };
+    else if (lm.start) { if (meta && meta.first && (!lm.first || meta.first < lm.first)) lm.first = meta.first; sbPushMeta(); }
+    const remote = {}; (rows || []).forEach(r => remote[r.date] = fromRow(r));
+    for (const k in remote){ const l = store.days[k]; if (!l || remote[k].at >= (l.at || 0)) store.days[k] = remote[k]; }
+    // move photos kept only on this phone into your account
+    for (const k in store.days){
+      const v = store.days[k];
+      if ((v.photo || '').startsWith('idb:') && local.blobs[v.photo]){
+        try { const id = 'sb:' + await sbUpload(k, local.blobs[v.photo]); await idbPut(id, local.blobs[v.photo]); store.days[k] = Object.assign({}, v, { photo:id, at:Date.now() }); } catch (e) {}
+      }
+    }
+    saveLocal();
+    for (const k in store.days){ const r = remote[k]; if (!r || (store.days[k].at || 0) > r.at) sbPushDay(k); }
+    syncNote = ''; render();
+    sbFetchPhotos();
+    if (live && live.running && Date.now() - (+live.at) < 30*60e3) applyLive(live);
+    const f = 'user_id=eq.' + user.id;
+    sbChan = sb.channel('sketch-' + user.id)
+      .on('postgres_changes', { event:'*', schema:'public', table:'sketch_days', filter:f }, p => {
+        const r = p.new; if (!r || !r.date) return; const v = fromRow(r), l = store.days[r.date];
+        if (!l || v.at > (l.at || 0)) { store.days[r.date] = v; saveLocal(); render(); sbFetchPhotos(); }
+      })
+      .on('postgres_changes', { event:'*', schema:'public', table:'sketch_meta', filter:f }, p => {
+        const m = p.new; if (m && (+m.at || 0) > (store.meta.at || 0)) { store.meta = { start:m.start, first:m.first, at:+m.at }; saveLocal(); render(); }
+      })
+      .on('postgres_changes', { event:'*', schema:'public', table:'sketch_live', filter:f }, p => applyLive(p.new))
+      .subscribe();
+  } catch (e) { syncNote = 'Couldn\'t reach sync. Everything is still saved on this device.'; render(); }
+}
+function sbStop(){ if (sbChan) { sb.removeChannel(sbChan); sbChan = null; } sbUser = null; syncNote = ''; render(); }
+function pushLive(){
+  if (!sbUser) return;
+  const row = { user_id: sbUser.id, view: ui.view === 'session' ? 'session' : 'today', step: ui.step, running: !!ui.running,
+    end_at: Math.round(ui.endAt || 0), left_s: ui.running ? Math.max(0, (ui.endAt - Date.now())/1000) : ui.left, device: DEVICE, at: Date.now() };
+  lastLiveAt = row.at;
+  sb.from('sketch_live').upsert(row).then(() => {}, () => {});
+}
+function applyLive(r){
+  if (!r || r.device === DEVICE || (+r.at) <= lastLiveAt) return;
+  lastLiveAt = +r.at;
+  ui.leader = false; ui.heldBeep = false;
+  if (r.view === 'session'){
+    if (ui.view !== 'session' || ui.step !== r.step) { ui.refOff = 0; ui.lastRef = null; }
+    ui.view = 'session'; ui.sheet = null; ui.step = r.step | 0; ui.left = +r.left_s;
+    clearInterval(tick);
+    if (r.running){ ui.running = true; ui.endAt = +r.end_at; tick = setInterval(step, 250); keepAwake(true); }
+    else { ui.running = false; keepAwake(false); }
+  } else if (ui.view === 'session'){ ui.running = false; clearInterval(tick); ui.view = 'today'; }
+  render();
+}
+function viewSync(){
+  if (!sb) return `<h1>Sync.</h1><p class="sub">Sync works in the version at owenbaer-wq.github.io/daily-sketch.</p>${dock()}`;
+  if (sbUser) return `<div class="row between"><span class="pill dark">Sync on</span></div>
+    <h1>All<br>synced.</h1>
+    <p class="sub">Signed in as ${esc(sbUser.email || '')}. Your streak, notes and sketches match on every device you sign in on.</p>
+    <div class="box"><h3>Use a bigger screen</h3><ul>
+      <li>On your computer or iPad, open <b>owenbaer-wq.github.io/daily-sketch</b> and sign in with the same email and password.</li>
+      <li>Press start on your phone. The big screen jumps to the same part and timer, with the reference picture large.</li>
+      <li>Pause, next and finish work from either device.</li></ul></div>
+    <div style="margin-top:16px"><button class="ghostbtn" data-act="signout">Sign out on this device</button></div>
+    ${dock()}`;
+  return `<h1>Sync<br>devices.</h1>
+  <p class="sub">Sign in on your phone and your computer or iPad to share your streak, notes and sketches, and to run the timer from your phone while the big screen follows. Use the same email and password as your tracker.</p>
+  <form class="sync" id="signin" style="margin-top:18px" novalidate>
+    <label class="lab" for="em">Email</label><input id="em" type="email" autocomplete="username" inputmode="email" required>
+    <label class="lab" for="pw">Password</label><input id="pw" type="password" autocomplete="current-password" required>
+    ${ui.authErr ? `<p class="err" role="alert">${esc(ui.authErr)}</p>` : ''}
+    <div style="margin-top:16px"><button class="big" type="submit">${ui.authBusy ? 'Signing in…' : 'Sign in'}</button></div>
+  </form>
+  <p class="muted" style="margin:12px 2px 0">What's already on this phone is kept and added to your account.</p>
+  ${dock()}`;
+}
+document.getElementById('app').addEventListener('submit', async e => {
+  if (e.target.id !== 'signin') return;
+  e.preventDefault();
+  const em = document.getElementById('em').value.trim(), pw = document.getElementById('pw').value;
+  if (!em || !pw) { ui.authErr = 'Enter your email and password.'; render(); return; }
+  ui.authBusy = true; ui.authErr = ''; render();
+  const { error } = await sb.auth.signInWithPassword({ email: em, password: pw });
+  ui.authBusy = false;
+  ui.authErr = error ? (/invalid/i.test(error.message) ? 'That email and password don\'t match. Use the same ones as your tracker.' : error.message) : '';
+  render();
+});
+
 /* ---------- render ---------- */
 const app = document.getElementById('app');
 function render(){
   const focusId = document.activeElement && document.activeElement.id;
   if (focusId === 'fix') { renderGhost(); return; } // don't rebuild while typing
-  const v = { today:viewToday, session:viewSession, calendar:viewCalendar, gallery:viewGallery, plan:viewPlan }[ui.view] || viewToday;
+  const v = { today:viewToday, session:viewSession, calendar:viewCalendar, gallery:viewGallery, plan:viewPlan, sync:viewSync }[ui.view] || viewToday;
+  app.className = ui.view === 'session' ? 'wide' : '';
   app.innerHTML = v() + (ui.sheet ? sheetDay(ui.sheet) : '') + (ui.toast ? `<div class="toast" role="status">${esc(ui.toast)}</div>` : '');
   renderGhost();
 }
@@ -511,14 +732,18 @@ async function keepAwake(on){
         if (!on && wake) { await wake.release(); wake = null; } } catch (e) {}
 }
 function run(){
-  ui.running = true; ui.endAt = Date.now() + ui.left*1000; keepAwake(true);
-  clearInterval(tick); tick = setInterval(step, 250); render();
+  ui.running = true; ui.leader = true; ui.endAt = Date.now() + ui.left*1000; keepAwake(true);
+  clearInterval(tick); tick = setInterval(step, 250); render(); pushLive();
 }
-function pause(){ if (ui.running) ui.left = Math.max(0, (ui.endAt - Date.now())/1000); ui.running = false; clearInterval(tick); keepAwake(false); render(); }
+function pause(){ if (ui.running) ui.left = Math.max(0, (ui.endAt - Date.now())/1000); ui.running = false; ui.leader = true; clearInterval(tick); keepAwake(false); render(); pushLive(); }
 function step(){
   if (!ui.running) return;
   ui.left = Math.max(0, (ui.endAt - Date.now())/1000);
-  if (ui.left <= 0){ beep(); completeStep(true); return; }
+  if (ui.left <= 0){
+    if (ui.leader === false) { if (!ui.heldBeep) { beep(); ui.heldBeep = true; } return; } // the other device moves us on
+    beep(); completeStep(true); return;
+  }
+  const ri = refIdx(); if (ri !== ui.lastRef) { if (ui.lastRef != null && isPoseDay()) tickSound(); ui.lastRef = ri; render(); return; }
   const c = document.getElementById('clock');
   if (c){ const l = Math.ceil(ui.left); c.textContent = `${pad(Math.floor(l/60))}:${pad(l%60)}`; }
   const bars = document.querySelectorAll('.bars i');
@@ -527,21 +752,23 @@ function step(){
 function completeStep(auto){
   const k = key(today()), s = STEPS[ui.step];
   saveDay(k, { [s.k]: true });
-  if (ui.step < 2){ ui.step++; ui.left = STEPS[ui.step].sec; if (auto && ui.running) { ui.endAt = Date.now() + ui.left*1000; render(); } else pause(); }
-  else { ui.running = false; ui.left = 0; clearInterval(tick); render(); }
+  ui.refOff = 0; ui.lastRef = null; ui.heldBeep = false;
+  if (ui.step < 2){ ui.step++; ui.left = STEPS[ui.step].sec; if (auto && ui.running) { ui.endAt = Date.now() + ui.left*1000; render(); pushLive(); } else pause(); }
+  else { ui.running = false; ui.left = 0; clearInterval(tick); render(); pushLive(); }
 }
 function finishDay(){
   const k = key(today()), f = document.getElementById('fix');
   pause(); ui.view = 'today';
   saveDay(k, { w:true, d:true, r:true, done:true, fix: f ? f.value.trim().slice(0, 500) : (rec(k).fix || '') });
   flash(`Day ${streak()} done. See you tomorrow.`);
+  pushLive();
 }
 
 /* ---------- photos ---------- */
 async function shrink(file){
   const url = URL.createObjectURL(file);
   try {
-    const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
+    const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; setTimeout(rej, 8000); i.src = url; });
     const max = 1600, sc = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
     const c = document.createElement('canvas'); c.width = Math.round(img.naturalWidth*sc); c.height = Math.round(img.naturalHeight*sc);
     c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
@@ -557,6 +784,7 @@ photoIn.addEventListener('change', async () => {
     const blob = await shrink(f);
     let a;
     if (assets) a = await assets.upload(blob);
+    else if (sbUser) { a = { id: 'sb:' + await sbUpload(key(today()), blob) }; await idbPut(a.id, blob).catch(() => {}); }
     else { a = { id: 'idb:' + key(today()) + '-' + Date.now() }; await idbPut(a.id, blob); persist(); }
     const fixEl = document.getElementById('fix');
     const patch = { photo: a.id }; if (fixEl) patch.fix = fixEl.value.trim().slice(0, 500);
@@ -573,7 +801,7 @@ app.addEventListener('click', e => {
   if (b.dataset.act === 'close' && e.target !== b && !e.target.closest('button[data-act=close]')) return;
   if (!actx) { try { actx = new (window.AudioContext || window.webkitAudioContext)(); } catch (er) {} }
   if (b.dataset.go){ ui.view = b.dataset.go; ui.sheet = null; ui.month = null; render(); scrollTo(0,0); return; }
-  if (b.dataset.start != null){ ui.view = 'session'; ui.step = +b.dataset.start; ui.left = STEPS[ui.step].sec; run(); scrollTo(0,0); return; }
+  if (b.dataset.start != null){ ui.view = 'session'; ui.step = +b.dataset.start; ui.left = STEPS[ui.step].sec; ui.refOff = 0; ui.lastRef = null; ui.heldBeep = false; run(); scrollTo(0,0); return; }
   if (b.dataset.day){ ui.sheet = b.dataset.day; render(); return; }
   if (b.dataset.week != null){
     const w = +b.dataset.week, g = progFor(today());
@@ -584,7 +812,9 @@ app.addEventListener('click', e => {
   if (a === 'toggle') ui.running ? pause() : run();
   else if (a === 'next') completeStep(false);
   else if (a === 'finish') finishDay();
-  else if (a === 'leave'){ pause(); ui.view = 'today'; render(); }
+  else if (a === 'leave'){ pause(); ui.view = 'today'; render(); pushLive(); }
+  else if (a === 'refnext'){ ui.refOff = (ui.refOff|0) + 1; ui.lastRef = refIdx(); render(); }
+  else if (a === 'signout'){ sb && sb.auth.signOut(); }
   else if (a === 'photo') photoIn.click();
   else if (a === 'savefile'){ const f = fileFor(b.dataset.k); saveFiles(f ? [f] : []); }
   else if (a === 'askdel'){ ui.sheet = b.dataset.k; ui.confirmDel = b.dataset.k; render(); }
@@ -617,7 +847,19 @@ if (hot && hot.ready) hot.ready(boot); else boot(hot && hot.data);
 (async () => {
   try {
     const cl = window.claude;
-    if (!cl || !cl.use) { syncNote = ''; idbLoadAll(); return; }
+    if (!cl || !cl.use) {
+      syncNote = ''; idbLoadAll();
+      if (window.supabase && window.supabase.createClient) {
+        sb = window.supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, storageKey: 'dailySketch.auth' } });
+        sb.auth.onAuthStateChange((ev, session) => {
+          const u = session && session.user;
+          if (u && (!sbUser || sbUser.id !== u.id)) setTimeout(() => sbStart(u), 0);
+          else if (!u && sbUser) sbStop();
+        });
+        render();
+      }
+      return;
+    }
     idbLoadAll();
     const [d, u, a] = await Promise.all([cl.use('db'), cl.use('user'), cl.use('assets')]);
     assets = a;
