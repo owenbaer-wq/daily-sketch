@@ -114,6 +114,9 @@ textarea{width:100%;min-height:76px;border-radius:14px;border:1.5px solid var(--
 .sheet>div{width:100%;max-width:480px;max-height:88vh;overflow:auto;background:var(--bg);border-radius:26px 26px 0 0;padding:18px 18px calc(env(safe-area-inset-bottom) + 24px)}
 .toast{position:fixed;left:50%;top:calc(env(safe-area-inset-top) + 14px);transform:translateX(-50%);z-index:30;background:var(--ink);color:var(--inv);padding:10px 16px;border-radius:999px;font-size:14px;font-weight:500;max-width:92vw}
 .muted{color:var(--mute);font-size:14px}
+ol.how{margin:6px 0 0;padding-left:22px;font-size:15px;line-height:1.4;color:var(--soft)}ol.how li{margin:5px 0}ol.how li::marker{font-weight:800;color:var(--ink)}
+.refv .why{padding:10px 12px;background:var(--card);color:var(--ink);font-size:14px;font-weight:600;border-bottom:1.5px solid var(--ink)}
+.diag{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;background:#bbb}.diag figure{margin:0;background:#f7f7f5;position:relative}.diag svg{display:block;width:100%;height:auto}.diag b{position:absolute;left:8px;top:6px;font:800 18px 'Inter Tight',sans-serif;color:#0b0b0b}
 .refv{margin-top:16px;border:1.5px solid var(--ink);border-radius:20px;overflow:hidden;background:var(--paper)}
 .refv img{display:block;width:100%;max-height:62vh;object-fit:contain;background:#efefed}
 .refv .cap{display:flex;align-items:center;gap:10px;padding:10px 12px;background:var(--card);color:var(--ink);font-size:12px;line-height:1.3}
@@ -137,6 +140,8 @@ form.sync input{width:100%;height:52px;border-radius:14px;border:1.5px solid var
 {
 /* ---------- plan content (from the 15-Minute Daily Sketching Plan + research doc) ---------- */
 const WARM = 'Half a page of ghosted lines (dot to dot, from the shoulder), then half a page of ellipses.';
+const WARM_HOW = ['Put two dots a few inches apart.', 'Hover your pen over the paper and move it from dot to dot 2–3 times without touching. Move your whole arm, not just your wrist.', 'Then draw one quick, confident line between them. Repeat for half a page.', 'Ovals: draw a row of ovals, going around each one 2–3 times so it comes out smooth. Fill the rest of the page.'];
+const REVIEW_HOW = ['Write today\'s date on the page.', 'Circle your best drawing and your worst one.', 'Type one thing to fix next time in the box below.', 'Snap a photo of the page.'];
 const REVIEW = 'Date the page. Circle your best and worst drawing. Write one thing to fix next time, and snap a photo.';
 const R = {
   qp:['Quickposes','https://quickposes.com'], loa:['Line of Action','https://line-of-action.com'],
@@ -146,26 +151,26 @@ const R = {
 // index 0 = Monday
 const DAYS = [
   {name:'Mon',focus:'Figures: gesture',title:'Catch\nthe pose.',drill:'Timed gestures: 8 × 30 s, then 4 × 1 min. Line of action first, then limbs.',
-   weeks:['30 s and 1 min poses, line of action only','Add shoulder and hip tilts','Mix in 2 min poses; try action poses (sports, dance)','Draw 3 poses, then redraw each from memory'],
-   goal:'Get the curve of the spine in every pose.',refs:[R.qp,R.loa]},
+   weeks:['Quick poses: just the main curve of the body','Add shoulder and hip tilts','Mix in 2 min poses; try action poses (sports, dance)','Draw 3 poses, then redraw each from memory'],
+   goal:'Get the main curve of the body in every pose.',how:['Look at the photo for a few seconds. Find the main curve of the body, from the head down the back to the feet.', 'Draw that one curve first. It\'s called the line of action.', 'Add quick lines for the shoulders and hips, then the arms and legs.', 'No details or faces. When the photo changes, start a new pose next to it.'],pic:'Draw this pose. It changes by itself: 30 seconds each, then 1 minute.',refs:[R.qp,R.loa]},
   {name:'Tue',focus:'Objects: construction',title:'Build\nboxes.',drill:'Boxes and cylinders in perspective, extending the edges to check they converge.',
-   weeks:['Boxes in 2-point, 10 per session','Boxes at varied angles, some tall and thin','Cylinders and forms that intersect','Combine forms into a simple object (toaster, mug)'],
-   goal:'Extend every edge and check it hits the vanishing point.',refs:[R.dab]},
+   weeks:['10 boxes using two dots','Boxes at varied angles, some tall and thin','Cylinders and forms that intersect','Combine forms into a simple object (toaster, mug)'],
+   goal:'Every slanted edge should point toward one of the two dots.',how:['Draw a level line across the page and put a dot near each end. Every box edge that isn\'t straight up and down will point at one of these dots.', 'Draw a short vertical line in the middle. That\'s the front corner of the box.', 'From the top and bottom of that line, draw lines toward the left dot and toward the right dot.', 'Draw a vertical line on each side to set how wide the box is.', 'Close the top: from each side\'s top corner, draw a line toward the opposite dot. Where they cross is the back corner.', 'Draw 10 boxes, some higher and some lower on the page. Use a pen and don\'t erase.'],pic:'How to build one box, step by step. Copy the steps, not the picture.',refs:[R.dab]},
   {name:'Wed',focus:'Scenes: perspective',title:'Find the\nhorizon.',drill:'Horizon line plus vanishing points, then fill the page with boxes as buildings or furniture.',
-   weeks:['1-point room or hallway','2-point street corner','Add people or objects to scale in a scene','A room from imagination'],
-   goal:'Every line heads to a vanishing point or stays vertical.',refs:[R.dab,R.loa]},
+   weeks:['A room using one dot','A street corner using two dots','Add people or objects to scale in a scene','A room from imagination'],
+   goal:'Lines going into the distance all aim at the dot.',how:['Draw a rectangle in the middle of the page. That\'s the far wall of a room.', 'Put one dot inside the rectangle. Everything going into the distance will aim at it.', 'Draw a line from each corner of the rectangle out to the edge of the page, lined up with the dot. Now you have a floor, ceiling and two walls.', 'Add a door, a window and a table. Up-and-down lines stay straight up and down, side-to-side lines stay level, and lines going into the distance aim at the dot.'],pic:'How to set up a room, step by step. Copy the steps, not the picture.',refs:[R.dab,R.loa]},
   {name:'Thu',focus:'Figures: structure',title:'Stack\nthe forms.',drill:'Gestures with 3D forms on top: head, ribcage and pelvis as a bean, limbs as cylinders.',
    weeks:['Loomis heads, 6–8 at different angles','Bean torsos in different twists','Full mannequin figures from gestures','A figure from imagination, then check it against a photo'],
-   goal:'Every form should look like it has a back side.',refs:[R.proko,R.loa]},
+   goal:'Every shape should look solid, like it has a back side.',how:['Draw the main curve of the pose first, like on gesture day.', 'Draw the head as a ball, the chest as an egg, and the hips as a smaller bowl.', 'Turn the arms and legs into tubes, joined at the elbows and knees.', 'Let the shapes overlap and turn, like a wooden art doll.'],pic:'Draw this pose with simple 3D shapes. It changes by itself.',refs:[R.proko,R.loa]},
   {name:'Fri',focus:'Objects: from life',title:'Draw\nwhat\'s here.',drill:'Sketch 1–3 objects from your desk or kitchen, built from simple forms, not outlines.',
    weeks:['One simple object (mug, bottle)','Two objects that overlap','A small still life with a shadow','Redraw last Friday\'s still life from memory'],
-   goal:'Boxes and cylinders first, outlines last.',refs:[R.dab]},
+   goal:'Simple shapes first, outlines last.',how:['Put 1–3 everyday things on the table, like a mug, a bottle or a box.', 'Before any outline, see each one as a simple shape: a box, a tube or a ball. Draw that shape lightly.', 'Shape it into the real object: add the handle, the lid, the curves.', 'Draw the final outline darker at the end.'],pic:'',refs:[R.dab]},
   {name:'Sat',focus:'Scenes: value',title:'Squint\nat it.',drill:'4 small value thumbnails (about 5 × 3 cm) from photos, film stills or the view out your window.',
    weeks:['3-value thumbnails from photos','4-value thumbnails','Thumbnails from film stills or paintings','Thumbnails of scenes you invent'],
-   goal:'Only 3–4 values: light, mid, dark.',refs:[R.loa]},
+   goal:'Only 3 tones: light, middle, dark.',how:['Draw 4 small boxes, about the size of a business card.', 'Look at the photo and squint until the details blur.', 'In one box, shade the darkest parts dark, the middle parts with light lines, and leave the lightest parts white. Only those 3 tones.', 'Spend about 2 minutes on each, then tap next for a new photo.'],pic:'Copy its light and dark shapes, not its details.',refs:[R.loa]},
   {name:'Sun',focus:'Free draw and review',title:'Draw\nfor fun.',drill:'Draw anything you like for 10 min, then flip through the week\'s pages and pick next week\'s one fix.',
    weeks:['Anything you like','Anything you like','Anything you like','Redraw a page from week 1 and compare'],
-   goal:'Pick one fix for next week.',refs:[R.usk]}
+   goal:'Pick one thing to fix next week.',how:['Draw anything you like for 10 minutes.', 'Then flip through this week\'s sketches in the Sketches tab and pick one thing to fix next week.'],pic:'',refs:[R.usk]}
 ];
 const WEEKS = ['basics','add depth','push it','from memory'];
 const TIPS = [
@@ -404,10 +409,11 @@ function viewSession(){
     return `<div style="flex:${s.sec}"><i style="width:${Math.max(0,Math.min(100,pct)).toFixed(1)}%"></i></div>`;
   };
   let body = '';
-  if (st.k === 'w') body = `<div class="box"><h3>Warm-up</h3><p>${WARM}</p><p style="margin-top:8px">Draw from the shoulder. Ghost each line 2–3 times, then commit.</p></div>`;
-  if (st.k === 'd') body = `<div class="box"><h3>${esc(p.today)}</h3><p>${esc(p.drill)}</p><p style="margin-top:8px"><b style="color:var(--ink)">Target:</b> ${esc(p.goal)}</p>
+  const steps = a => `<ol class="how">${a.map(x => `<li>${esc(x)}</li>`).join('')}</ol>`;
+  if (st.k === 'w') body = `<div class="box"><h3>Warm up your hand</h3>${steps(WARM_HOW)}</div>`;
+  if (st.k === 'd') body = `<div class="box"><h3>${esc(p.today)}</h3>${steps(p.how)}<p style="margin-top:8px"><b style="color:var(--ink)">Aim for:</b> ${esc(p.goal)}</p>
     <div class="refs">${p.refs.map(([n,u])=>`<a href="${u}" target="_blank" rel="noopener">${n} ↗</a>`).join('')}</div></div>`;
-  if (st.k === 'r') body = `<div class="box"><h3>Review</h3><p>${REVIEW}</p>
+  if (st.k === 'r') body = `<div class="box"><h3>Look back</h3>${steps(REVIEW_HOW)}
     <label class="lab" for="fix">One thing to fix next time</label>
     <textarea id="fix" placeholder="e.g. box edges don't converge">${esc(r.fix||'')}</textarea>
     ${purl(r.photo) ? `<img class="photo" src="${esc(purl(r.photo))}" alt="Today's sketch">` : ''}
@@ -508,9 +514,41 @@ function sheetDay(k){
 }
 
 /* ---------- reference pictures ---------- */
-const REF_SET = ['gesture','objects','perspective','gesture','','value','free']; // by weekday, Mon=0
+const REF_SET = ['gesture','diagram-box','diagram-room','gesture','','value','']; // by weekday, Mon=0
 const isPoseDay = () => { const d = dow(today()); return d === 0 || d === 3; };
-function refList(d){ const set = REF_SET[dow(d)]; return (REFS && set && REFS[set]) || []; }
+function refList(d){ const set = REF_SET[dow(d)]; if (!set || set.startsWith('diagram')) return []; return (REFS && REFS[set]) || []; }
+function diagram(kind){
+  const L = (a,b,dash) => `<line x1="${a[0].toFixed(1)}" y1="${a[1].toFixed(1)}" x2="${b[0].toFixed(1)}" y2="${b[1].toFixed(1)}" stroke="#0b0b0b" stroke-width="${dash?1:2.4}" ${dash?'stroke-dasharray="4 4" opacity=".5"':''} stroke-linecap="round"/>`;
+  const dot = p => `<circle cx="${p[0]}" cy="${p[1]}" r="4.5" fill="#0b0b0b"/>`;
+  const cross = (p1,p2,p3,p4) => { const d = (p1[0]-p2[0])*(p3[1]-p4[1]) - (p1[1]-p2[1])*(p3[0]-p4[0]); const a = p1[0]*p2[1]-p1[1]*p2[0], b = p3[0]*p4[1]-p3[1]*p4[0]; return [(a*(p3[0]-p4[0]) - (p1[0]-p2[0])*b)/d, (a*(p3[1]-p4[1]) - (p1[1]-p2[1])*b)/d]; };
+  const panel = (n, inner) => `<figure><b>${n}</b><svg viewBox="0 0 300 200" role="img" aria-label="Step ${n}">${inner}</svg></figure>`;
+  if (kind === 'diagram-box'){
+    const VL = [8,26], VR = [292,26], ft = [150,96], fb = [150,176];
+    const at = (p, v, x) => [x, p[1] + (v[1]-p[1]) * (x-p[0]) / (v[0]-p[0])];
+    const lt = at(ft,VL,92), lb = at(fb,VL,92), rt = at(ft,VR,218), rb = at(fb,VR,218), bk = cross(lt,VR,rt,VL);
+    const hz = L([0,26],[300,26]) + dot(VL) + dot(VR);
+    const s1 = hz + L(ft,fb);
+    const s2 = s1 + L(ft,VL,1) + L(fb,VL,1) + L(ft,VR,1) + L(fb,VR,1) + L(ft,lt) + L(fb,lb) + L(ft,rt) + L(fb,rb);
+    const s3 = s2 + L(lt,lb) + L(rt,rb);
+    const s4 = hz + L(ft,fb) + L(ft,lt) + L(fb,lb) + L(ft,rt) + L(fb,rb) + L(lt,lb) + L(rt,rb) + L(lt,VR,1) + L(rt,VL,1) + L(lt,bk) + L(rt,bk);
+    return `<div class="diag">${panel(1,s1)}${panel(2,s2)}${panel(3,s3)}${panel(4,s4)}</div>`;
+  }
+  const V = [150,92], tl = [112,68], tr = [188,68], bl = [112,124], br = [188,124];
+  const out = c => { const dx = c[0]-V[0], dy = c[1]-V[1]; const t = Math.min(dx ? (dx>0 ? (300-V[0])/dx : -V[0]/dx) : 1e9, dy ? (dy>0 ? (200-V[1])/dy : -V[1]/dy) : 1e9); return [V[0]+dx*t, V[1]+dy*t]; };
+  const wall = L(tl,tr)+L(tr,br)+L(br,bl)+L(bl,tl);
+  const s1 = wall + dot(V);
+  const s2 = s1 + [tl,tr,bl,br].map(c => L(c,out(c))).join('');
+  // door on the left wall, window on the back wall, a box table on the floor
+  const dTop = (x) => [x, V[1] + (tl[1]-V[1]) * (x-V[0])/(tl[0]-V[0]) + 14], dBot = (x) => [x, V[1] + (bl[1]-V[1]) * (x-V[0])/(bl[0]-V[0])];
+  const d1 = dTop(60), d2 = dTop(88), b1 = dBot(60), b2 = dBot(88);
+  const door = L([d1[0],d1[1]+10],b1) + L([d2[0],d2[1]+6],b2) + L([d1[0],d1[1]+10],[d2[0],d2[1]+6]);
+  const win = L([128,78],[172,78]) + L([172,78],[172,102]) + L([172,102],[128,102]) + L([128,102],[128,78]) + L([150,78],[150,102]);
+  const tf1 = [178,166], tf2 = [236,166], tb1 = cross(tf1,V,[0,142],[300,142]), tb2 = cross(tf2,V,[0,142],[300,142]);
+  const table = L(tf1,tf2) + L(tf1,tb1) + L(tf2,tb2) + L(tb1,tb2) + L(tf1,[tf1[0],192]) + L(tf2,[tf2[0],192]) + L(tf1,V,1) + L(tf2,V,1);
+  const s3 = s2 + door + L(d1,V,1) + L(b1,V,1);
+  const s4 = s2 + door + win + table;
+  return `<div class="diag">${panel(1,s1)}${panel(2,s2)}${panel(3,s3)}${panel(4,s4)}</div>`;
+}
 function refIdx(){
   const t = today(), list = refList(t); if (!list.length) return -1;
   let n = diffDays(new Date(2026, 0, 1), t) * 5;
@@ -520,12 +558,14 @@ function refIdx(){
   return ((n + (ui.refOff|0)) % list.length + list.length) % list.length;
 }
 function refViewer(t){
+  const set = REF_SET[dow(t)], pic = DAYS[dow(t)].pic;
+  if (set && set.startsWith('diagram')) return `<figure class="refv" style="margin-inline:0;margin-bottom:0"><div class="why">${esc(pic)}</div>${diagram(set)}</figure>`;
   const list = refList(t);
-  if (!list.length) return dow(t) === 4 ? `<div class="box"><h3>Draw from life</h3><p>Today's references are the real objects around you. Put 1–3 things on the table in good light.</p></div>` : '<div></div>';
+  if (!list.length) return '<div></div>';
   const i = refIdx(), r = list[i], pose = isPoseDay();
   let label = '';
   if (pose){ const el = STEPS[1].sec - ui.left; label = el < 240 ? `Pose ${Math.floor(el/30)+1} of 12 · 30 s` : `Pose ${Math.min(12, 9 + Math.floor((el-240)/60))} of 12 · 1 min`; }
-  return `<figure class="refv" style="margin-inline:0;margin-bottom:0"><img src="${esc(r.thumb)}" alt="${esc(r.alt || 'Reference picture')}">
+  return `<figure class="refv" style="margin-inline:0;margin-bottom:0"><div class="why">${esc(pic)}</div><img src="${esc(r.thumb)}" alt="${esc(r.alt || 'Reference picture')}">
     <figcaption class="cap">${pose ? `<b class="pose">${label}</b>` : ''}<span>${esc(r.artist || 'Unknown')} · ${esc(r.license)} · <a href="${esc(r.page)}" target="_blank" rel="noopener">source</a></span>
     <button class="pill sm" data-act="refnext">next ›</button></figcaption></figure>`;
 }
@@ -537,12 +577,9 @@ function tickSound(){
 /* Free-to-reuse photos from Wikimedia Commons: a few pose photos ship with the app, the rest are fetched on your device and kept for a week. */
 const REF_SRC = {
   gesture: [{ cat:'Quality images of sports' }],
-  objects: [{ q:'incategory:Quality_images still life' }, { q:'incategory:Quality_images kitchen utensil' }],
-  perspective: [{ q:'incategory:Quality_images street' }, { q:'incategory:Quality_images corridor' }, { q:'incategory:Quality_images interior hall' }],
-  value: [{ q:'incategory:Quality_images night street' }, { q:'incategory:Quality_images backlit' }, { q:'incategory:Quality_images fog landscape' }],
-  free: [{ q:'incategory:Quality_images animal' }, { q:'incategory:Quality_images bird' }]
+  value: [{ q:'incategory:Quality_images night street' }, { q:'incategory:Quality_images backlit' }, { q:'incategory:Quality_images fog landscape' }]
 };
-const LIC_OK = /^(CC0( 1\.0)?|Public domain|CC BY(-SA)? [0-9.]+( [a-z]+)?)$/i, BLOCK = /nud|naked|topless|erotic|lingerie|bikini|underwear|sex|blood|dead|corpse|hunt/i;
+const LIC_OK = /^(CC0( 1\.0)?|Public domain|CC BY(-SA)? [0-9.]+( [a-z]+)?)$/i, BLOCK = /nud|naked|topless|erotic|lingerie|bikini|underwear|sex|blood|dead|corpse|hunt|paint|oil on|canvas|drawing|engraving|illustration|museum|artwork|portrait of|fresco|sculpture/i;
 const strip = h => { const d = new DOMParser().parseFromString(String(h || ''), 'text/html'); return (d.body.textContent || '').replace(/\s+/g, ' ').trim(); };
 async function commons(src){
   const base = 'https://commons.wikimedia.org/w/api.php?origin=*&format=json&action=query&prop=imageinfo&iiprop=url|extmetadata|mime&iiurlwidth=1280&';
@@ -560,7 +597,7 @@ async function commons(src){
 const refLoading = {};
 async function loadRefs(set){
   if (!set || refLoading[set]) return; refLoading[set] = true;
-  const ck = 'dailySketch.refs.' + set;
+  const ck = 'dailySketch.refs2.' + set;
   try { const c = JSON.parse(localStorage.getItem(ck) || 'null'); if (c && Date.now() - c.t < 7*864e5 && c.items.length) { addRefs(set, c.items); return; } } catch (e) {}
   const items = [];
   for (const src of REF_SRC[set] || []) { try { items.push(...await commons(src)); } catch (e) {} }
@@ -753,7 +790,13 @@ function completeStep(auto){
   const k = key(today()), s = STEPS[ui.step];
   saveDay(k, { [s.k]: true });
   ui.refOff = 0; ui.lastRef = null; ui.heldBeep = false;
-  if (ui.step < 2){ ui.step++; ui.left = STEPS[ui.step].sec; if (auto && ui.running) { ui.endAt = Date.now() + ui.left*1000; render(); pushLive(); } else pause(); }
+  if (ui.step < 2){
+    // the old part's end time must not carry over into the next part
+    const wasRunning = ui.running; ui.step++; ui.left = STEPS[ui.step].sec;
+    if (wasRunning) { ui.endAt = Date.now() + ui.left*1000; }
+    else { ui.running = false; clearInterval(tick); keepAwake(false); }
+    ui.leader = true; render(); pushLive();
+  }
   else { ui.running = false; ui.left = 0; clearInterval(tick); render(); pushLive(); }
 }
 function finishDay(){
